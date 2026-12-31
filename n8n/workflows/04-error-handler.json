@@ -1,0 +1,328 @@
+{
+  "name": "RebuttalX 04 · Error handler (log failures to Next.js + alert)",
+  "nodes": [
+    {
+      "id": "2f828716-72ad-47f4-a55e-7f2a7c7e8705",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "c9128b3d-abc7-4586-a8b1-9a1aeca73dc3",
+      "name": "Build failure log + alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "\nconst TG_BAKED = {};\nfunction cfg(k, d) {\n  try { if (typeof $vars !== 'undefined' && $vars && $vars[k] !== undefined && $vars[k] !== '') return String($vars[k]); } catch (e) {}\n  try { const v = $env[k]; if (v !== undefined && v !== null && v !== '') return String(v); } catch (e) {}\n  if (TG_BAKED[k] !== undefined && TG_BAKED[k] !== '') return String(TG_BAKED[k]);\n  return d;\n}\n\nconst crypto = require('crypto');\nconst WF = 'tg247-error-handler';\nconst CONTRACT = '2026-12-01';\n// Next.js base URL. TG_SITE_URL is canonical; RebuttalX aliases accepted.\nfunction siteBase() {\n  const direct = cfg('TG_SITE_URL', '') || cfg('REBUTTALX_SITE_URL', '') || cfg('NEXT_PUBLIC_SITE_URL', '');\n  if (direct) return direct.replace(/\\/+$/, '');\n  const cb = cfg('REBUTTALX_CALLBACK_URL', '');\n  if (cb) { try { return new URL(cb).origin; } catch (e) {} }\n  return '';\n}\nconst SITE = siteBase();\nfunction envelope(event, data) {\n  return { event: event, contract_version: CONTRACT, event_id: crypto.randomUUID(), occurred_at: new Date().toISOString(), data: data };\n}\nfunction signed(obj, path) {\n  if (!SITE) throw new Error('TG_SITE_URL is not configured');\n  const secret = cfg('N8N_CALLBACK_SECRET', '');\n  if (!secret) throw new Error('N8N_CALLBACK_SECRET is not configured');\n  const body = JSON.stringify(obj);\n  const ts = Math.floor(Date.now() / 1000);\n  const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(ts + '.' + body).digest('hex');\n  return { url: SITE + (path || '/api/webhooks/n8n/callback'), body: body, ts: String(ts), sig: sig, event: obj.event, event_id: obj.event_id };\n}\nfunction logEntry(caseId, step, action, status, extra) {\n  extra = extra || {};\n  return {\n    case_id: caseId || null,\n    entity_type: extra.entity_type || null,\n    entity_id: extra.entity_id || null,\n    n8n_execution_id: String($execution.id),\n    n8n_workflow: WF,\n    workflow_step: step,\n    action: action,\n    status: status,\n    x_api_endpoint: extra.x_api_endpoint || null,\n    x_api_calls: extra.x_api_calls || 0,\n    x_api_cost_usd: extra.x_api_cost_usd === undefined ? null : extra.x_api_cost_usd,\n    details: extra.details || {},\n    error_message: extra.error_message ? String(extra.error_message).slice(0, 2000) : null\n  };\n}\nfunction xCost(kind, n) {\n  const v = parseFloat(cfg(kind === 'post' ? 'X_COST_PER_POST_USD' : 'X_COST_PER_READ_USD', ''));\n  return Number.isFinite(v) ? Math.round(v * n * 10000) / 10000 : null;\n}\n// Staff alerts: chat webhook for every alert, email only for urgent ones.\n// Contact data never appears here (payloads carry profile IDs only).\nfunction alertItems(text, urgent) {\n  const out = [];\n  const t = String(text).slice(0, 3500);\n  const url = cfg('TG_ALERT_WEBHOOK_URL', '');\n  if (url) out.push({ kind: 'chat', alert_url: url, text: t });\n  const to = cfg('TG_ALERT_EMAIL_TO', '');\n  if (urgent && to) out.push({ kind: 'email', email_to: to, email_from: cfg('TG_ALERT_EMAIL_FROM', to), subject: '[RebuttalX] ' + t.split('\\n')[0].slice(0, 120), text: t });\n  // Optional Telegram (bot token lives in the \"RebuttalX Telegram bot\" credential).\n  const tg = cfg('TG_ALERT_TELEGRAM_CHAT_ID', '');\n  if (tg) out.push({ kind: 'telegram', chat_id: tg, text: t.slice(0, 4000) });\n  return out;\n}\n\nconst e = $input.first().json || {};\nconst ex = e.execution || {};\nconst tr = e.trigger || {};\nconst wfInfo = e.workflow || {};\nconst err = ex.error || tr.error || {};\nconst message = String(err.message || err.description || 'Unknown error').slice(0, 1500);\nconst out = [];\ntry {\n  out.push(signed(envelope('workflow.log', { entries: [{\n    case_id: null, entity_type: null, entity_id: null,\n    n8n_execution_id: String(ex.id || 'trigger-' + Date.now()),\n    n8n_workflow: String(wfInfo.name || 'unknown').slice(0, 200),\n    workflow_step: 'error_handler', action: 'n8n.workflow.error', status: 'failed',\n    x_api_endpoint: null, x_api_calls: 0, x_api_cost_usd: null,\n    details: { workflow_id: wfInfo.id || null, last_node: ex.lastNodeExecuted || (tr.error && tr.error.node && tr.error.node.name) || null,\n      mode: ex.mode || tr.mode || null, retry_of: ex.retryOf || null, execution_url: ex.url || null, in_trigger: !e.execution },\n    error_message: message\n  }] })));\n} catch (cbErr) {\n  // TG_SITE_URL / N8N_CALLBACK_SECRET missing: still alert staff below.\n}\nalertItems('🛑 n8n workflow failed: ' + (wfInfo.name || 'unknown') + ' · node: ' + (ex.lastNodeExecuted || 'trigger') + '\\n' + message +\n  (ex.url ? '\\nExecution: ' + ex.url : ''), true).forEach(function (a) { out.push(a); });\nreturn out.map(function (o) { return { json: o }; });\n"
+      }
+    },
+    {
+      "id": "220405dc-8933-4055-a2dd-4bb3b72c05de",
+      "name": "Route outbound",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "b1c3bded-6e42-4252-a31d-009cb734154b",
+                    "leftValue": "={{ $json.kind || 'callback' }}",
+                    "rightValue": "callback",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "callback"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "27b5519a-b4ef-4083-a881-8ba3f44b9fd9",
+                    "leftValue": "={{ $json.kind || 'callback' }}",
+                    "rightValue": "chat",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "chat"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "946fa946-4133-4d7d-a984-262053fa43c7",
+                    "leftValue": "={{ $json.kind || 'callback' }}",
+                    "rightValue": "email",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "email"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "48a49070-dc1a-4d0f-aaf8-9de65607d901",
+                    "leftValue": "={{ $json.kind || 'callback' }}",
+                    "rightValue": "telegram",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "telegram"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "fa1f1c57-a73e-4fc9-ad24-9b0f3741a075",
+      "name": "POST failure log",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-TG-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-TG-Signature",
+              "value": "={{ $json.sig }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 20000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 250
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "70db9c71-4998-4c38-aef4-f6c599746d81",
+      "name": "Send staff alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.alert_url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text, content: $json.text }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "bb75cfeb-d54a-4ee7-a310-e163a2bb20de",
+      "name": "Send alert email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        440
+      ],
+      "parameters": {
+        "fromEmail": "={{ $json.email_from }}",
+        "toEmail": "={{ $json.email_to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {}
+      },
+      "credentials": {
+        "smtp": {
+          "id": "rebuttalx-smtp",
+          "name": "RebuttalX SMTP (alerts)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "2ada75e6-33c2-4977-a4aa-e9e30082fef9",
+      "name": "Send Telegram alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        580
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "disable_web_page_preview": true,
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "rebuttalx-telegram",
+          "name": "RebuttalX Telegram bot (alerts)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Build failure log + alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build failure log + alert": {
+      "main": [
+        [
+          {
+            "node": "Route outbound",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route outbound": {
+      "main": [
+        [
+          {
+            "node": "POST failure log",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send staff alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send alert email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Telegram alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

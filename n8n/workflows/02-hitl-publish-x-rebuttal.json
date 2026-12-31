@@ -1,0 +1,1891 @@
+{
+  "name": "RebuttalX 02 · HITL decision → X quote-post publish",
+  "nodes": [
+    {
+      "id": "13081bca-e26d-44bd-a4c9-5290c9c1ce9b",
+      "name": "Decision webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tg247/rebuttal-decision",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "cff4971c-ce2c-409a-a50e-5b45a80049a3"
+    },
+    {
+      "id": "b994283a-7fed-403f-a7ff-50a8ebc0bbea",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "\nconst TG_BAKED = {};\nfunction cfg(k, d) {\n  try { if (typeof $vars !== 'undefined' && $vars && $vars[k] !== undefined && $vars[k] !== '') return String($vars[k]); } catch (e) {}\n  try { const v = $env[k]; if (v !== undefined && v !== null && v !== '') return String(v); } catch (e) {}\n  if (TG_BAKED[k] !== undefined && TG_BAKED[k] !== '') return String(TG_BAKED[k]);\n  return d;\n}\n\nconst crypto = require('crypto');\nconst EXPECTED = 'rebuttal.decision';\nconst item = $input.first();\nlet raw = null;\ntry { raw = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8'); } catch (e) {\n  if (item.binary && item.binary.data && item.binary.data.data) raw = Buffer.from(item.binary.data.data, 'base64').toString('utf8');\n}\nconst headers = item.json.headers || {};\nconst ts = parseInt(headers['x-tg-timestamp'] || '', 10);\nconst sig = String(headers['x-tg-signature'] || '');\nconst secret = cfg('N8N_OUTBOUND_SECRET', '');\nlet valid = false;\nlet reason = 'ok';\nif (!secret) reason = 'N8N_OUTBOUND_SECRET is not configured in n8n';\nelse if (raw === null) reason = 'raw body unavailable (enable Raw Body on the Webhook node)';\nelse if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 300) reason = 'missing or stale X-TG-Timestamp';\nelse {\n  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(ts + '.' + raw).digest('hex');\n  valid = expected.length === sig.length && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig));\n  if (!valid) reason = 'bad X-TG-Signature';\n}\nlet payload = null;\nif (valid) {\n  try { payload = JSON.parse(raw); } catch (e) { valid = false; reason = 'body is not JSON'; }\n}\nif (valid && (payload.event !== EXPECTED || payload.contract_version !== '2026-12-01')) {\n  valid = false;\n  reason = 'unexpected event or contract_version';\n}\nreturn [{ json: { valid: valid, reason: reason, event_id: payload && payload.event_id ? payload.event_id : null, payload: valid ? payload : null } }];\n"
+      }
+    },
+    {
+      "id": "2fc28181-14d8-482d-ae9b-3549096cd8c5",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "9f55e32d-d2ea-477e-a27b-93b22f00d56f",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "bb28bbef-9e1d-4f63-ade3-1736acd71fdb",
+      "name": "Respond 202 Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, event_id: $json.event_id, execution_id: String($execution.id) }) }}",
+        "options": {
+          "responseCode": 202
+        }
+      }
+    },
+    {
+      "id": "21eb4cd1-24fb-4b62-ab64-2e139ce4a946",
+      "name": "Respond 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        420
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: $json.reason }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    },
+    {
+      "id": "7cecc4b3-78c1-4b15-a545-aa8396640e42",
+      "name": "HITL gate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "jsCode": "\nconst TG_BAKED = {};\nfunction cfg(k, d) {\n  try { if (typeof $vars !== 'undefined' && $vars && $vars[k] !== undefined && $vars[k] !== '') return String($vars[k]); } catch (e) {}\n  try { const v = $env[k]; if (v !== undefined && v !== null && v !== '') return String(v); } catch (e) {}\n  if (TG_BAKED[k] !== undefined && TG_BAKED[k] !== '') return String(TG_BAKED[k]);\n  return d;\n}\n\nconst d = $('Verify signature').first().json.payload.data;\nconst p = d.publish;\nconst MAX = parseInt(cfg('X_POST_MAX_CHARS', '280'), 10);\nfunction xLen(s) { return String(s).replace(/https?:\\/\\/\\S+/g, '01234567890123456789012').length; }\nlet reason = null;\nif (d.decision !== 'approved' && d.decision !== 'edited_and_approved') reason = 'Decision \"' + d.decision + '\" never publishes';\nelse if (!p || typeof p.main_text !== 'string' || !p.main_text.trim()) reason = 'Approved decision without a publish block';\nelse if (!p.quoted_post_id && p.fallback_mode !== 'standalone_with_archive') reason = 'No quoted_post_id and no approved standalone fallback';\nelse if (!p.quoted_post_id && !p.archive_media) reason = 'Standalone fallback approved without archive media';\nelse if ([p.main_text].concat(p.thread_replies).some(function (t) { return xLen(t) > MAX; })) reason = 'Text exceeds X_POST_MAX_CHARS (' + MAX + ')';\nconst uploads = [];\nif (!reason) {\n  const imgs = (p.media || []).filter(function (m) { return /^image\\/(png|jpeg|webp|gif)$/.test(m.mime_type) && m.size_bytes <= 5 * 1024 * 1024; });\n  imgs.slice(0, 4).forEach(function (m) { uploads.push({ purpose: 'attach', media_id: m.media_id, url: m.signed_url, mime: m.mime_type }); });\n  // Archived capture is only used by the standalone fallback (never quoted/republished otherwise).\n  if (p.fallback_mode === 'standalone_with_archive' && p.archive_media && /^image\\//.test(p.archive_media.mime_type)) {\n    uploads.push({ purpose: 'archive', media_id: p.archive_media.media_id, url: p.archive_media.signed_url, mime: p.archive_media.mime_type });\n  }\n}\nreturn [{ json: { publish: !reason, reason: reason, decision: d.decision, case_id: d.case_id, draft_id: d.draft_id,\n  uploads: uploads, skipped_media: p ? (p.media || []).length - uploads.filter(function (u) { return u.purpose === 'attach'; }).length : 0,\n  posts_needed: p ? 1 + p.thread_replies.length + 1 : 0 } }];\n"
+      }
+    },
+    {
+      "id": "8722da0b-e117-4f28-a90c-fcc4f54b06e8",
+      "name": "Publish?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "3aa35333-2f5e-40be-ada0-a20f34a1c13f",
+              "leftValue": "={{ $json.publish }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "420c0308-92eb-4568-a763-eb5040152e4e",
+      "name": "Log non-publishing decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        420
+      ],
+      "parameters": {
+        "jsCode": "\nconst TG_BAKED = {};\nfunction cfg(k, d) {\n  try { if (typeof $vars !== 'undefined' && $vars && $vars[k] !== undefined && $vars[k] !== '') return String($vars[k]); } catch (e) {}\n  try { const v = $env[k]; if (v !== undefined && v !== null && v !== '') return String(v); } catch (e) {}\n  if (TG_BAKED[k] !== undefined && TG_BAKED[k] !== '') return String(TG_BAKED[k]);\n  return d;\n}\n\nconst crypto = require('crypto');\nconst WF = 'tg247-publish';\nconst CONTRACT = '2026-12-01';\n// Next.js base URL. TG_SITE_URL is canonical; RebuttalX aliases accepted.\nfunction siteBase() {\n  const direct = cfg('TG_SITE_URL', '') || cfg('REBUTTALX_SITE_URL', '') || cfg('NEXT_PUBLIC_SITE_URL', '');\n  if (direct) return direct.replace(/\\/+$/, '');\n  const cb = cfg('REBUTTALX_CALLBACK_URL', '');\n  if (cb) { try { return new URL(cb).origin; } catch (e) {} }\n  return '';\n}\nconst SITE = siteBase();\nfunction envelope(event, data) {\n  return { event: event, contract_version: CONTRACT, event_id: crypto.randomUUID(), occurred_at: new Date().toISOString(), data: data };\n}\nfunction signed(obj, path) {\n  if (!SITE) throw new Error('TG_SITE_URL is not configured');\n  const secret = cfg('N8N_CALLBACK_SECRET', '');\n  if (!secret) throw new Error('N8N_CALLBACK_SECRET is not configured');\n  const body = JSON.stringify(obj);\n  const ts = Math.floor(Date.now() / 1000);\n  const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(ts + '.' + body).digest('hex');\n  return { url: SITE + (path || '/api/webhooks/n8n/callback'), body: body, ts: String(ts), sig: sig, event: obj.event, event_id: obj.event_id };\n}\nfunction logEntry(caseId, step, action, status, extra) {\n  extra = extra || {};\n  return {\n    case_id: caseId || null,\n    entity_type: extra.entity_type || null,\n    entity_id: extra.entity_id || null,\n    n8n_execution_id: String($execution.id),\n    n8n_workflow: WF,\n    workflow_step: step,\n    action: action,\n    status: status,\n    x_api_endpoint: extra.x_api_endpoint || null,\n    x_api_calls: extra.x_api_calls || 0,\n    x_api_cost_usd: extra.x_api_cost_usd === undefined ? null : extra.x_api_cost_usd,\n    details: extra.details || {},\n    error_message: extra.error_message ? String(extra.error_message).slice(0, 2000) : null\n  };\n}\nfunction xCost(kind, n) {\n  const v = parseFloat(cfg(kind === 'post' ? 'X_COST_PER_POST_USD' : 'X_COST_PER_READ_USD', ''));\n  return Number.isFinite(v) ? Math.round(v * n * 10000) / 10000 : null;\n}\n// Staff alerts: chat webhook for every alert, email only for urgent ones.\n// Contact data never appears here (payloads carry profile IDs only).\nfunction alertItems(text, urgent) {\n  const out = [];\n  const t = String(text).slice(0, 3500);\n  const url = cfg('TG_ALERT_WEBHOOK_URL', '');\n  if (url) out.push({ kind: 'chat', alert_url: url, text: t });\n  const to = cfg('TG_ALERT_EMAIL_TO', '');\n  if (urgent && to) out.push({ kind: 'email', email_to: to, email_from: cfg('TG_ALERT_EMAIL_FROM', to), subject: '[RebuttalX] ' + t.split('\\n')[0].slice(0, 120), text: t });\n  // Optional Telegram (bot token lives in the \"RebuttalX Telegram bot\" credential).\n  const tg = cfg('TG_ALERT_TELEGRAM_CHAT_ID', '');\n  if (tg) out.push({ kind: 'telegram', chat_id: tg, text: t.slice(0, 4000) });\n  return out;\n}\n\nconst g = $input.first().json;\nconst d = $('Verify signature').first().json.payload.data;\nconst blocked = g.decision === 'approved' || g.decision === 'edited_and_approved';\nconst out = [{ json: signed(envelope('workflow.log', { entries: [logEntry(g.case_id, 'hitl', blocked ? 'publish.blocked' : 'hitl.decision.received', blocked ? 'failed' : 'success', {\n  entity_type: 'rebuttal_draft', entity_id: g.draft_id, error_message: blocked ? g.reason : null, details: { decision: g.decision, reason: g.reason } })] })) }];\nalertItems((blocked ? '⚠️ Publish blocked for ' : 'ℹ️ HITL decision for ') + d.case_ref + ': ' + g.decision + (blocked ? ' (' + g.reason + ')' : '') + (d.reviewer_notes ? ' · Notes: ' + d.reviewer_notes.slice(0, 300) : ''), blocked).forEach(function (a) { out.push({ json: a }); });\nreturn out;\n"
+      }
+    },
+    {
+      "id": "507670e2-6bef-4f01-ae71-be53504beec5",
+      "name": "Route outbound (decision)",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1540,
+        420
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "d4bf770b-9664-43be-ab01-e58f35b02d8b",
+                    "leftValue": "={{ $json.kind || 'callback' }}",
+                    "rightValue": "callback",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "callback"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "fc076501-f816-4ab2-a1a7-a3f8c71d680b",
+                    "leftValue": "={{ $json.kind || 'callback' }}",
+                    "rightValue": "chat",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "chat"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "88974825-c0b3-4c47-a446-dd1115d0ddd9",
+                    "leftValue": "={{ $json.kind || 'callback' }}",
+                    "rightValue": "email",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "email"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "04187f7c-0e1f-417d-af7b-c16f4d3df83c",
+                    "leftValue": "={{ $json.kind || 'callback' }}",
+                    "rightValue": "telegram",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "telegram"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "6eaf1673-1758-42d2-a069-2a3651d92f8f",
+      "name": "POST decision log",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        360
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-TG-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-TG-Signature",
+              "value": "={{ $json.sig }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 20000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 250
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a2abc3a2-da2c-466f-a8dd-1e7b9cb85976",
+      "name": "Send staff alert (decision)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        500
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.alert_url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text, content: $json.text }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "bfb4c2c4-bde1-4730-a6ea-aea53855be48",
+      "name": "Send alert email (decision)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1760,
+        640
+      ],
+      "parameters": {
+        "fromEmail": "={{ $json.email_from }}",
+        "toEmail": "={{ $json.email_to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {}
+      },
+      "credentials": {
+        "smtp": {
+          "id": "rebuttalx-smtp",
+          "name": "RebuttalX SMTP (alerts)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "2d116188-e652-4c7a-a505-7eb956b74f93",
+      "name": "Send Telegram alert (decision)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1760,
+        780
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "disable_web_page_preview": true,
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "rebuttalx-telegram",
+          "name": "RebuttalX Telegram bot (alerts)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "59390113-df2d-45af-ab99-138a2dfb1d03",
+      "name": "Build budget check (post)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        100
+      ],
+      "parameters": {
+        "jsCode": "\nconst TG_BAKED = {};\nfunction cfg(k, d) {\n  try { if (typeof $vars !== 'undefined' && $vars && $vars[k] !== undefined && $vars[k] !== '') return String($vars[k]); } catch (e) {}\n  try { const v = $env[k]; if (v !== undefined && v !== null && v !== '') return String(v); } catch (e) {}\n  if (TG_BAKED[k] !== undefined && TG_BAKED[k] !== '') return String(TG_BAKED[k]);\n  return d;\n}\n\nconst crypto = require('crypto');\nconst WF = 'tg247-publish';\nconst CONTRACT = '2026-12-01';\n// Next.js base URL. TG_SITE_URL is canonical; RebuttalX aliases accepted.\nfunction siteBase() {\n  const direct = cfg('TG_SITE_URL', '') || cfg('REBUTTALX_SITE_URL', '') || cfg('NEXT_PUBLIC_SITE_URL', '');\n  if (direct) return direct.replace(/\\/+$/, '');\n  const cb = cfg('REBUTTALX_CALLBACK_URL', '');\n  if (cb) { try { return new URL(cb).origin; } catch (e) {} }\n  return '';\n}\nconst SITE = siteBase();\nfunction envelope(event, data) {\n  return { event: event, contract_version: CONTRACT, event_id: crypto.randomUUID(), occurred_at: new Date().toISOString(), data: data };\n}\nfunction signed(obj, path) {\n  if (!SITE) throw new Error('TG_SITE_URL is not configured');\n  const secret = cfg('N8N_CALLBACK_SECRET', '');\n  if (!secret) throw new Error('N8N_CALLBACK_SECRET is not configured');\n  const body = JSON.stringify(obj);\n  const ts = Math.floor(Date.now() / 1000);\n  const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(ts + '.' + body).digest('hex');\n  return { url: SITE + (path || '/api/webhooks/n8n/callback'), body: body, ts: String(ts), sig: sig, event: obj.event, event_id: obj.event_id };\n}\nfunction logEntry(caseId, step, action, status, extra) {\n  extra = extra || {};\n  return {\n    case_id: caseId || null,\n    entity_type: extra.entity_type || null,\n    entity_id: extra.entity_id || null,\n    n8n_execution_id: String($execution.id),\n    n8n_workflow: WF,\n    workflow_step: step,\n    action: action,\n    status: status,\n    x_api_endpoint: extra.x_api_endpoint || null,\n    x_api_calls: extra.x_api_calls || 0,\n    x_api_cost_usd: extra.x_api_cost_usd === undefined ? null : extra.x_api_cost_usd,\n    details: extra.details || {},\n    error_message: extra.error_message ? String(extra.error_message).slice(0, 2000) : null\n  };\n}\nfunction xCost(kind, n) {\n  const v = parseFloat(cfg(kind === 'post' ? 'X_COST_PER_POST_USD' : 'X_COST_PER_READ_USD', ''));\n  return Number.isFinite(v) ? Math.round(v * n * 10000) / 10000 : null;\n}\n// Staff alerts: chat webhook for every alert, email only for urgent ones.\n// Contact data never appears here (payloads carry profile IDs only).\nfunction alertItems(text, urgent) {\n  const out = [];\n  const t = String(text).slice(0, 3500);\n  const url = cfg('TG_ALERT_WEBHOOK_URL', '');\n  if (url) out.push({ kind: 'chat', alert_url: url, text: t });\n  const to = cfg('TG_ALERT_EMAIL_TO', '');\n  if (urgent && to) out.push({ kind: 'email', email_to: to, email_from: cfg('TG_ALERT_EMAIL_FROM', to), subject: '[RebuttalX] ' + t.split('\\n')[0].slice(0, 120), text: t });\n  // Optional Telegram (bot token lives in the \"RebuttalX Telegram bot\" credential).\n  const tg = cfg('TG_ALERT_TELEGRAM_CHAT_ID', '');\n  if (tg) out.push({ kind: 'telegram', chat_id: tg, text: t.slice(0, 4000) });\n  return out;\n}\n\nconst requested = Math.max(1, Math.min(100, Number($input.first().json.posts_needed) || 1));\nreturn [{ json: signed(envelope('x_budget.check', { n8n_workflow: WF, kind: 'post', requested: requested }), '/api/webhooks/n8n/budget') }];\n"
+      }
+    },
+    {
+      "id": "d6d24067-59a1-4ccf-aa80-2d81ae2ce455",
+      "name": "POST budget check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-TG-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-TG-Signature",
+              "value": "={{ $json.sig }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 20000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 250
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "863d8ba8-b89d-429b-ac9a-198f8b7e70db",
+      "name": "Post budget OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "372f0487-f132-4ca9-ab1a-6874f3d7c4da",
+              "leftValue": "={{ $json.statusCode === 200 && $json.body && $json.body.allowed === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "773edc7a-5d12-4826-ad43-14c62a36b1f7",
+      "name": "Budget exhausted",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        260
+      ],
+      "parameters": {
+        "jsCode": "\nconst TG_BAKED = {};\nfunction cfg(k, d) {\n  try { if (typeof $vars !== 'undefined' && $vars && $vars[k] !== undefined && $vars[k] !== '') return String($vars[k]); } catch (e) {}\n  try { const v = $env[k]; if (v !== undefined && v !== null && v !== '') return String(v); } catch (e) {}\n  if (TG_BAKED[k] !== undefined && TG_BAKED[k] !== '') return String(TG_BAKED[k]);\n  return d;\n}\n\nconst crypto = require('crypto');\nconst WF = 'tg247-publish';\nconst CONTRACT = '2026-12-01';\n// Next.js base URL. TG_SITE_URL is canonical; RebuttalX aliases accepted.\nfunction siteBase() {\n  const direct = cfg('TG_SITE_URL', '') || cfg('REBUTTALX_SITE_URL', '') || cfg('NEXT_PUBLIC_SITE_URL', '');\n  if (direct) return direct.replace(/\\/+$/, '');\n  const cb = cfg('REBUTTALX_CALLBACK_URL', '');\n  if (cb) { try { return new URL(cb).origin; } catch (e) {} }\n  return '';\n}\nconst SITE = siteBase();\nfunction envelope(event, data) {\n  return { event: event, contract_version: CONTRACT, event_id: crypto.randomUUID(), occurred_at: new Date().toISOString(), data: data };\n}\nfunction signed(obj, path) {\n  if (!SITE) throw new Error('TG_SITE_URL is not configured');\n  const secret = cfg('N8N_CALLBACK_SECRET', '');\n  if (!secret) throw new Error('N8N_CALLBACK_SECRET is not configured');\n  const body = JSON.stringify(obj);\n  const ts = Math.floor(Date.now() / 1000);\n  const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(ts + '.' + body).digest('hex');\n  return { url: SITE + (path || '/api/webhooks/n8n/callback'), body: body, ts: String(ts), sig: sig, event: obj.event, event_id: obj.event_id };\n}\nfunction logEntry(caseId, step, action, status, extra) {\n  extra = extra || {};\n  return {\n    case_id: caseId || null,\n    entity_type: extra.entity_type || null,\n    entity_id: extra.entity_id || null,\n    n8n_execution_id: String($execution.id),\n    n8n_workflow: WF,\n    workflow_step: step,\n    action: action,\n    status: status,\n    x_api_endpoint: extra.x_api_endpoint || null,\n    x_api_calls: extra.x_api_calls || 0,\n    x_api_cost_usd: extra.x_api_cost_usd === undefined ? null : extra.x_api_cost_usd,\n    details: extra.details || {},\n    error_message: extra.error_message ? String(extra.error_message).slice(0, 2000) : null\n  };\n}\nfunction xCost(kind, n) {\n  const v = parseFloat(cfg(kind === 'post' ? 'X_COST_PER_POST_USD' : 'X_COST_PER_READ_USD', ''));\n  return Number.isFinite(v) ? Math.round(v * n * 10000) / 10000 : null;\n}\n// Staff alerts: chat webhook for every alert, email only for urgent ones.\n// Contact data never appears here (payloads carry profile IDs only).\nfunction alertItems(text, urgent) {\n  const out = [];\n  const t = String(text).slice(0, 3500);\n  const url = cfg('TG_ALERT_WEBHOOK_URL', '');\n  if (url) out.push({ kind: 'chat', alert_url: url, text: t });\n  const to = cfg('TG_ALERT_EMAIL_TO', '');\n  if (urgent && to) out.push({ kind: 'email', email_to: to, email_from: cfg('TG_ALERT_EMAIL_FROM', to), subject: '[RebuttalX] ' + t.split('\\n')[0].slice(0, 120), text: t });\n  // Optional Telegram (bot token lives in the \"RebuttalX Telegram bot\" credential).\n  const tg = cfg('TG_ALERT_TELEGRAM_CHAT_ID', '');\n  if (tg) out.push({ kind: 'telegram', chat_id: tg, text: t.slice(0, 4000) });\n  return out;\n}\n\nconst g = $('HITL gate').first().json;\nconst d = $('Verify signature').first().json.payload.data;\nconst b = $input.first().json.body || {};\nconst out = [{ json: signed(envelope('workflow.log', { entries: [logEntry(g.case_id, 'publish', 'x.publish.budget_exhausted', 'failed', {\n  entity_type: 'rebuttal_draft', entity_id: g.draft_id, error_message: 'Daily X post budget exhausted (' + (b.used || '?') + '/' + (b.limit || '?') + '). Draft stays Queued; re-run this execution after ' + (b.resets_at || 'the UTC day resets') + '.',\n  details: { budget: b } })] })) }];\nalertItems('⛔ X post budget exhausted. ' + d.case_ref + ' is approved but NOT published (stays Queued). Resets ' + (b.resets_at || 'at 00:00 UTC') + '.', true).forEach(function (a) { out.push({ json: a }); });\nreturn out;\n"
+      }
+    },
+    {
+      "id": "bd657f37-a4b8-4e3c-aa89-e552895eecd4",
+      "name": "Has media to upload?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c11d1d34-7e5e-45f7-a704-81340b6b4cc9",
+              "leftValue": "={{ $('HITL gate').first().json.uploads.length > 0 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4065a1bd-71ef-4bea-abdb-63936dcc9a02",
+      "name": "Mark uploading_media",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "\nconst TG_BAKED = {};\nfunction cfg(k, d) {\n  try { if (typeof $vars !== 'undefined' && $vars && $vars[k] !== undefined && $vars[k] !== '') return String($vars[k]); } catch (e) {}\n  try { const v = $env[k]; if (v !== undefined && v !== null && v !== '') return String(v); } catch (e) {}\n  if (TG_BAKED[k] !== undefined && TG_BAKED[k] !== '') return String(TG_BAKED[k]);\n  return d;\n}\n\nconst crypto = require('crypto');\nconst WF = 'tg247-publish';\nconst CONTRACT = '2026-12-01';\n// Next.js base URL. TG_SITE_URL is canonical; RebuttalX aliases accepted.\nfunction siteBase() {\n  const direct = cfg('TG_SITE_URL', '') || cfg('REBUTTALX_SITE_URL', '') || cfg('NEXT_PUBLIC_SITE_URL', '');\n  if (direct) return direct.replace(/\\/+$/, '');\n  const cb = cfg('REBUTTALX_CALLBACK_URL', '');\n  if (cb) { try { return new URL(cb).origin; } catch (e) {} }\n  return '';\n}\nconst SITE = siteBase();\nfunction envelope(event, data) {\n  return { event: event, contract_version: CONTRACT, event_id: crypto.randomUUID(), occurred_at: new Date().toISOString(), data: data };\n}\nfunction signed(obj, path) {\n  if (!SITE) throw new Error('TG_SITE_URL is not configured');\n  const secret = cfg('N8N_CALLBACK_SECRET', '');\n  if (!secret) throw new Error('N8N_CALLBACK_SECRET is not configured');\n  const body = JSON.stringify(obj);\n  const ts = Math.floor(Date.now() / 1000);\n  const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(ts + '.' + body).digest('hex');\n  return { url: SITE + (path || '/api/webhooks/n8n/callback'), body: body, ts: String(ts), sig: sig, event: obj.event, event_id: obj.event_id };\n}\nfunction logEntry(caseId, step, action, status, extra) {\n  extra = extra || {};\n  return {\n    case_id: caseId || null,\n    entity_type: extra.entity_type || null,\n    entity_id: extra.entity_id || null,\n    n8n_execution_id: String($execution.id),\n    n8n_workflow: WF,\n    workflow_step: step,\n    action: action,\n    status: status,\n    x_api_endpoint: extra.x_api_endpoint || null,\n    x_api_calls: extra.x_api_calls || 0,\n    x_api_cost_usd: extra.x_api_cost_usd === undefined ? null : extra.x_api_cost_usd,\n    details: extra.details || {},\n    error_message: extra.error_message ? String(extra.error_message).slice(0, 2000) : null\n  };\n}\nfunction xCost(kind, n) {\n  const v = parseFloat(cfg(kind === 'post' ? 'X_COST_PER_POST_USD' : 'X_COST_PER_READ_USD', ''));\n  return Number.isFinite(v) ? Math.round(v * n * 10000) / 10000 : null;\n}\n// Staff alerts: chat webhook for every alert, email only for urgent ones.\n// Contact data never appears here (payloads carry profile IDs only).\nfunction alertItems(text, urgent) {\n  const out = [];\n  const t = String(text).slice(0, 3500);\n  const url = cfg('TG_ALERT_WEBHOOK_URL', '');\n  if (url) out.push({ kind: 'chat', alert_url: url, text: t });\n  const to = cfg('TG_ALERT_EMAIL_TO', '');\n  if (urgent && to) out.push({ kind: 'email', email_to: to, email_from: cfg('TG_ALERT_EMAIL_FROM', to), subject: '[RebuttalX] ' + t.split('\\n')[0].slice(0, 120), text: t });\n  // Optional Telegram (bot token lives in the \"RebuttalX Telegram bot\" credential).\n  const tg = cfg('TG_ALERT_TELEGRAM_CHAT_ID', '');\n  if (tg) out.push({ kind: 'telegram', chat_id: tg, text: t.slice(0, 4000) });\n  return out;\n}\n\nconst g = $('HITL gate').first().json;\nconst p = $('Verify signature').first().json.payload.data.publish;\nreturn [{ json: signed(envelope('publication.updated', { case_id: g.case_id, n8n_execution_id: String($execution.id), n8n_workflow: WF, draft_id: g.draft_id,\n  publication_status: 'uploading_media', quoted_post_id: p.quoted_post_id, published_x_post_id: null, published_thread_ids: [], published_url: null,\n  published_at: null, fallback_used: 'none', error: null })) }];\n"
+      }
+    },
+    {
+      "id": "4c8aeaf7-690f-4e96-a1e1-82fab8c88ce0",
+      "name": "POST uploading status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-TG-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-TG-Signature",
+              "value": "={{ $json.sig }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 20000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 250
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "f3602ae2-8291-4989-aac8-5a20fb62eb3d",
+      "name": "Media upload items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "return $('HITL gate').first().json.uploads.map(function (u) { return { json: u }; });"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "a4c2bffc-5b78-4f08-a48b-3aa18e305669",
+      "name": "Loop over uploads",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2860,
+        -100
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "1ce89af7-53e0-40ec-a8a0-7525a753d598",
+      "name": "Download media",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3080,
+        -200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "b7b003ae-854c-4509-a60e-a844fc628324",
+      "name": "X media upload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3300,
+        -200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.x.com/2/media/upload",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "media",
+              "inputDataFieldName": "data"
+            },
+            {
+              "name": "media_category",
+              "value": "tweet_image"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "oAuth2Api": {
+          "id": "rebuttalx-x-oauth2",
+          "name": "RebuttalX X OAuth2 User (posts)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d5e3d4fa-3204-41e6-ad39-998b82b8a131",
+      "name": "Record media id",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3520,
+        -200
+      ],
+      "parameters": {
+        "jsCode": "\nconst u = $('Loop over uploads').first().json;\nconst r = $input.first().json || {};\nconst b = r.body || {};\nconst id = (b.data && (b.data.id || b.data.media_id)) || b.media_id_string || null;\nreturn [{ json: { _upload: true, purpose: u.purpose, source_media_id: u.media_id, ok: r.statusCode >= 200 && r.statusCode < 300 && !!id, media_id: id ? String(id) : null, statusCode: r.statusCode || null } }];\n"
+      }
+    },
+    {
+      "id": "7f7b7a15-50d3-4a0a-a07c-ecbe6b8e104f",
+      "name": "Compose main post",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        100
+      ],
+      "parameters": {
+        "jsCode": "\nconst p = $('Verify signature').first().json.payload.data.publish;\nconst recs = $input.all().map(function (i) { return i.json; }).filter(function (j) { return j._upload; });\nconst attach = recs.filter(function (r) { return r.ok && r.purpose === 'attach'; }).map(function (r) { return r.media_id; }).slice(0, 4);\nconst archive = (recs.filter(function (r) { return r.ok && r.purpose === 'archive'; })[0] || {}).media_id || null;\nconst body = { text: p.main_text };\nlet attempt;\nif (p.quoted_post_id) {\n  // X: media and quote_tweet_id are mutually exclusive, so media go on the first thread reply.\n  body.quote_tweet_id = p.quoted_post_id;\n  attempt = 'quote';\n} else {\n  attempt = 'standalone_with_archive';\n  const ids = (archive ? [archive] : []).concat(attach).slice(0, 4);\n  if (ids.length) body.media = { media_ids: ids };\n}\nreturn [{ json: { request: body, attempt: attempt, attach: attach, archive: archive, upload_calls: recs.length, upload_failures: recs.filter(function (r) { return !r.ok; }).length } }];\n"
+      }
+    },
+    {
+      "id": "7a2a10df-56bc-48c1-a136-9f31ba8a9e41",
+      "name": "Post to X",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3300,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.x.com/2/tweets",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "oAuth2Api": {
+          "id": "rebuttalx-x-oauth2",
+          "name": "RebuttalX X OAuth2 User (posts)"
+        }
+      }
+    },
+    {
+      "id": "b76b3894-2393-45c2-a72d-fe87aa67273f",
+      "name": "Classify post result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3520,
+        100
+      ],
+      "parameters": {
+        "jsCode": "\nconst r = $input.first().json || {};\nconst s = r.statusCode || 0;\nconst b = r.body || {};\nconst id = b.data && b.data.id ? String(b.data.id) : null;\nconst msg = JSON.stringify(b.errors || b.detail || b.title || b).slice(0, 600);\nlet outcome;\nif (s >= 200 && s < 300 && id) outcome = 'posted';\nelse if (s === 429) outcome = 'rate_limited';\nelse if ((s === 400 || s === 403 || s === 404) && /quot|not allowed|deleted|not found|unavailable|suspended|protected|cannot reply|reply_settings/i.test(msg)) outcome = 'restricted';\nelse outcome = 'failed';\nconst deleted = /deleted|not found|unavailable|suspended/i.test(msg);\nreturn [{ json: { outcome: outcome, statusCode: s, id: id, msg: msg, deleted: deleted, source: 'main',\n  rate_limit_reset: r.headers ? (r.headers['x-rate-limit-reset'] || null) : null } }];\n"
+      }
+    },
+    {
+      "id": "f70b9f2f-e707-4ea0-a1a8-6b9d0f8942b9",
+      "name": "Route post outcome",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        3740,
+        100
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "926ae218-4281-41a9-a3ca-8e255e4c09e5",
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "posted",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "posted"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "83a9d11a-e58f-411b-a019-725f330af5ef",
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "restricted",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "restricted"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "72aa1cf0-f6b3-4229-a829-d580dc40ab82",
+      "name": "Compose approved fallback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3960,
+        160
+      ],
+      "parameters": {
+        "jsCode": "\nconst p = $('Verify signature').first().json.payload.data.publish;\nconst main = $('Compose main post').first().json;\nconst c = $input.first().json;\nlet request = null, mode = p.fallback_mode;\nif (main.attempt === 'quote' && mode === 'reply' && !c.deleted) {\n  request = { text: p.main_text, reply: { in_reply_to_tweet_id: p.quoted_post_id } };\n} else if (main.attempt === 'quote' && mode === 'standalone_with_archive' && main.archive) {\n  request = { text: p.main_text, media: { media_ids: [main.archive].concat(main.attach).slice(0, 4) } };\n}\nreturn [{ json: { use_fallback: !!request, fallback_mode: request ? mode : 'none', request: request, first: c } }];\n"
+      }
+    },
+    {
+      "id": "975807c3-f691-4fbc-ad76-541eda6d74f7",
+      "name": "Fallback approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        4180,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "923ef6ab-df91-4bea-af80-4b09d559b5e1",
+              "leftValue": "={{ $json.use_fallback }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e71454b0-2f36-4a32-ace3-bbf9c20b1b89",
+      "name": "Post fallback to X",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4400,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.x.com/2/tweets",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "oAuth2Api": {
+          "id": "rebuttalx-x-oauth2",
+          "name": "RebuttalX X OAuth2 User (posts)"
+        }
+      }
+    },
+    {
+      "id": "95cfdb21-6ce3-43d0-a60a-0059f80d68c7",
+      "name": "Classify fallback result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4620,
+        100
+      ],
+      "parameters": {
+        "jsCode": "\nconst r = $input.first().json || {};\nconst s = r.statusCode || 0;\nconst b = r.body || {};\nconst id = b.data && b.data.id ? String(b.data.id) : null;\nconst msg = JSON.stringify(b.errors || b.detail || b.title || b).slice(0, 600);\nlet outcome;\nif (s >= 200 && s < 300 && id) outcome = 'posted';\nelse if (s === 429) outcome = 'rate_limited';\nelse if ((s === 400 || s === 403 || s === 404) && /quot|not allowed|deleted|not found|unavailable|suspended|protected|cannot reply|reply_settings/i.test(msg)) outcome = 'restricted';\nelse outcome = 'failed';\nconst deleted = /deleted|not found|unavailable|suspended/i.test(msg);\nreturn [{ json: { outcome: outcome, statusCode: s, id: id, msg: msg, deleted: deleted, source: 'fallback',\n  rate_limit_reset: r.headers ? (r.headers['x-rate-limit-reset'] || null) : null } }];\n"
+      }
+    },
+    {
+      "id": "0fee5ff4-3145-499c-a0fa-53fb311ddfd9",
+      "name": "Fallback posted?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        4840,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "b49ddf85-a453-4b83-ab1e-11835b97930e",
+              "leftValue": "={{ $json.outcome === 'posted' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "86919bb7-e8fb-4e9e-a4b4-7d2aa39bdb19",
+      "name": "Plan thread",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5060,
+        -40
+      ],
+      "parameters": {
+        "jsCode": "\nconst p = $('Verify signature').first().json.payload.data.publish;\nconst main = $('Compose main post').first().json;\nconst fb = $('Classify fallback result').isExecuted && $('Classify fallback result').first().json.outcome === 'posted';\nconst root = fb ? $('Classify fallback result').first().json.id : $('Classify post result').first().json.id;\nconst s = $getWorkflowStaticData('global');\ns['thread_' + $execution.id] = { root: root, last: root, ids: [], errors: 0 };\nconst replies = p.thread_replies.map(function (t) { return { text: t, media_ids: [] }; });\n// Quote posts cannot carry media: put approved media on the first reply (or a media-only reply).\nif (main.attempt === 'quote' && !fb && main.attach.length) {\n  if (replies.length) replies[0].media_ids = main.attach;\n  else replies.push({ text: null, media_ids: main.attach });\n}\nif (!replies.length) return [{ json: { none: true, root: root } }];\nreturn replies.map(function (r, i) { return { json: { idx: i, text: r.text, media_ids: r.media_ids, root: root } }; });\n"
+      }
+    },
+    {
+      "id": "60d0903d-3d3c-462a-ac04-5ae818f10f8e",
+      "name": "Has thread replies?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        5280,
+        -40
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "b0686cf1-8705-487e-ac4e-cc3654a53738",
+              "leftValue": "={{ !$json.none }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "dcd40908-8b91-4325-a0f2-10efd122ef2e",
+      "name": "Loop over replies",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        5500,
+        -140
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "f10c5c14-a2b9-44f6-a458-ddd43557bc07",
+      "name": "Reply target",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5720,
+        -240
+      ],
+      "parameters": {
+        "jsCode": "\nconst it = $input.first().json;\nconst st = $getWorkflowStaticData('global')['thread_' + $execution.id];\nconst request = { reply: { in_reply_to_tweet_id: st.last } };\nif (it.text) request.text = it.text;\nif (it.media_ids && it.media_ids.length) request.media = { media_ids: it.media_ids };\nreturn [{ json: { request: request, idx: it.idx } }];\n"
+      }
+    },
+    {
+      "id": "0787916d-a9ac-4ddf-ab53-93d83123174a",
+      "name": "Post reply to X",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5940,
+        -240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.x.com/2/tweets",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "oAuth2Api": {
+          "id": "rebuttalx-x-oauth2",
+          "name": "RebuttalX X OAuth2 User (posts)"
+        }
+      }
+    },
+    {
+      "id": "af1eb4ed-7ffd-4176-a01b-200405cf4c9c",
+      "name": "Record reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6160,
+        -240
+      ],
+      "parameters": {
+        "jsCode": "\nconst st = $getWorkflowStaticData('global')['thread_' + $execution.id];\nconst r = $input.first().json || {};\nconst id = r.body && r.body.data && r.body.data.id ? String(r.body.data.id) : null;\nif (r.statusCode >= 200 && r.statusCode < 300 && id) { st.last = id; st.ids.push(id); } else { st.errors += 1; }\nreturn [{ json: { ok: !!id, id: id, statusCode: r.statusCode || null } }];\n"
+      }
+    },
+    {
+      "id": "48c4933c-196a-416b-a6ba-edcb82b5f33e",
+      "name": "Build success report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6380,
+        40
+      ],
+      "parameters": {
+        "jsCode": "\nconst TG_BAKED = {};\nfunction cfg(k, d) {\n  try { if (typeof $vars !== 'undefined' && $vars && $vars[k] !== undefined && $vars[k] !== '') return String($vars[k]); } catch (e) {}\n  try { const v = $env[k]; if (v !== undefined && v !== null && v !== '') return String(v); } catch (e) {}\n  if (TG_BAKED[k] !== undefined && TG_BAKED[k] !== '') return String(TG_BAKED[k]);\n  return d;\n}\n\nconst crypto = require('crypto');\nconst WF = 'tg247-publish';\nconst CONTRACT = '2026-12-01';\n// Next.js base URL. TG_SITE_URL is canonical; RebuttalX aliases accepted.\nfunction siteBase() {\n  const direct = cfg('TG_SITE_URL', '') || cfg('REBUTTALX_SITE_URL', '') || cfg('NEXT_PUBLIC_SITE_URL', '');\n  if (direct) return direct.replace(/\\/+$/, '');\n  const cb = cfg('REBUTTALX_CALLBACK_URL', '');\n  if (cb) { try { return new URL(cb).origin; } catch (e) {} }\n  return '';\n}\nconst SITE = siteBase();\nfunction envelope(event, data) {\n  return { event: event, contract_version: CONTRACT, event_id: crypto.randomUUID(), occurred_at: new Date().toISOString(), data: data };\n}\nfunction signed(obj, path) {\n  if (!SITE) throw new Error('TG_SITE_URL is not configured');\n  const secret = cfg('N8N_CALLBACK_SECRET', '');\n  if (!secret) throw new Error('N8N_CALLBACK_SECRET is not configured');\n  const body = JSON.stringify(obj);\n  const ts = Math.floor(Date.now() / 1000);\n  const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(ts + '.' + body).digest('hex');\n  return { url: SITE + (path || '/api/webhooks/n8n/callback'), body: body, ts: String(ts), sig: sig, event: obj.event, event_id: obj.event_id };\n}\nfunction logEntry(caseId, step, action, status, extra) {\n  extra = extra || {};\n  return {\n    case_id: caseId || null,\n    entity_type: extra.entity_type || null,\n    entity_id: extra.entity_id || null,\n    n8n_execution_id: String($execution.id),\n    n8n_workflow: WF,\n    workflow_step: step,\n    action: action,\n    status: status,\n    x_api_endpoint: extra.x_api_endpoint || null,\n    x_api_calls: extra.x_api_calls || 0,\n    x_api_cost_usd: extra.x_api_cost_usd === undefined ? null : extra.x_api_cost_usd,\n    details: extra.details || {},\n    error_message: extra.error_message ? String(extra.error_message).slice(0, 2000) : null\n  };\n}\nfunction xCost(kind, n) {\n  const v = parseFloat(cfg(kind === 'post' ? 'X_COST_PER_POST_USD' : 'X_COST_PER_READ_USD', ''));\n  return Number.isFinite(v) ? Math.round(v * n * 10000) / 10000 : null;\n}\n// Staff alerts: chat webhook for every alert, email only for urgent ones.\n// Contact data never appears here (payloads carry profile IDs only).\nfunction alertItems(text, urgent) {\n  const out = [];\n  const t = String(text).slice(0, 3500);\n  const url = cfg('TG_ALERT_WEBHOOK_URL', '');\n  if (url) out.push({ kind: 'chat', alert_url: url, text: t });\n  const to = cfg('TG_ALERT_EMAIL_TO', '');\n  if (urgent && to) out.push({ kind: 'email', email_to: to, email_from: cfg('TG_ALERT_EMAIL_FROM', to), subject: '[RebuttalX] ' + t.split('\\n')[0].slice(0, 120), text: t });\n  // Optional Telegram (bot token lives in the \"RebuttalX Telegram bot\" credential).\n  const tg = cfg('TG_ALERT_TELEGRAM_CHAT_ID', '');\n  if (tg) out.push({ kind: 'telegram', chat_id: tg, text: t.slice(0, 4000) });\n  return out;\n}\n\nconst g = $('HITL gate').first().json;\nconst d = $('Verify signature').first().json.payload.data;\nconst p = d.publish;\nconst main = $('Compose main post').first().json;\nconst key = 'thread_' + $execution.id;\nconst s = $getWorkflowStaticData('global');\nconst st = s[key] || { root: null, ids: [], errors: 0 };\ndelete s[key];\nconst fbRan = $('Classify fallback result').isExecuted;\nconst fbPosted = fbRan && $('Classify fallback result').first().json.outcome === 'posted';\nconst fallbackUsed = fbPosted ? $('Compose approved fallback').first().json.fallback_mode : (main.attempt === 'standalone_with_archive' ? 'standalone_with_archive' : 'none');\nconst handle = cfg('X_ACCOUNT_HANDLE', 'i').replace(/^@/, '');\nconst status = st.errors > 0 ? 'partially_posted_thread' : 'posted_quote_post';\nconst postCalls = 1 + (fbRan ? 1 : 0) + st.ids.length + st.errors;\nconst execId = String($execution.id);\nconst out = [\n  signed(envelope('publication.updated', { case_id: g.case_id, n8n_execution_id: execId, n8n_workflow: WF, draft_id: g.draft_id,\n    publication_status: status, quoted_post_id: p.quoted_post_id, published_x_post_id: st.root, published_thread_ids: st.ids,\n    published_url: 'https://x.com/' + handle + '/status/' + st.root, published_at: new Date().toISOString(), fallback_used: fallbackUsed,\n    error: st.errors > 0 ? { code: 'thread_partial', message: st.errors + ' thread reply(ies) failed', x_status: null } : null })),\n  signed(envelope('workflow.log', { entries: [\n    logEntry(g.case_id, 'publish', 'x.publish', 'success', { entity_type: 'rebuttal_draft', entity_id: g.draft_id, x_api_endpoint: 'POST /2/tweets', x_api_calls: postCalls,\n      x_api_cost_usd: xCost('post', postCalls), details: { root: st.root, thread: st.ids.length, thread_errors: st.errors, fallback_used: fallbackUsed, skipped_media: g.skipped_media } })\n  ].concat(main.upload_calls ? [logEntry(g.case_id, 'publish', 'x.media.upload', main.upload_failures ? 'failed' : 'success', { entity_type: 'rebuttal_draft', entity_id: g.draft_id,\n      x_api_endpoint: 'POST /2/media/upload', x_api_calls: main.upload_calls, details: { failures: main.upload_failures } })] : []) }))\n].map(function (o) { return { json: o }; });\nalertItems('✅ Published rebuttal for ' + d.case_ref + ': https://x.com/' + handle + '/status/' + st.root + (fallbackUsed !== 'none' ? ' (fallback: ' + fallbackUsed + ')' : '') + (st.errors ? ' · ' + st.errors + ' thread reply(ies) failed' : ''), false).forEach(function (a) { out.push({ json: a }); });\nreturn out;\n"
+      }
+    },
+    {
+      "id": "8d443d5e-a762-4b93-a665-cbeef301986d",
+      "name": "Build failure report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4400,
+        360
+      ],
+      "parameters": {
+        "jsCode": "\nconst TG_BAKED = {};\nfunction cfg(k, d) {\n  try { if (typeof $vars !== 'undefined' && $vars && $vars[k] !== undefined && $vars[k] !== '') return String($vars[k]); } catch (e) {}\n  try { const v = $env[k]; if (v !== undefined && v !== null && v !== '') return String(v); } catch (e) {}\n  if (TG_BAKED[k] !== undefined && TG_BAKED[k] !== '') return String(TG_BAKED[k]);\n  return d;\n}\n\nconst crypto = require('crypto');\nconst WF = 'tg247-publish';\nconst CONTRACT = '2026-12-01';\n// Next.js base URL. TG_SITE_URL is canonical; RebuttalX aliases accepted.\nfunction siteBase() {\n  const direct = cfg('TG_SITE_URL', '') || cfg('REBUTTALX_SITE_URL', '') || cfg('NEXT_PUBLIC_SITE_URL', '');\n  if (direct) return direct.replace(/\\/+$/, '');\n  const cb = cfg('REBUTTALX_CALLBACK_URL', '');\n  if (cb) { try { return new URL(cb).origin; } catch (e) {} }\n  return '';\n}\nconst SITE = siteBase();\nfunction envelope(event, data) {\n  return { event: event, contract_version: CONTRACT, event_id: crypto.randomUUID(), occurred_at: new Date().toISOString(), data: data };\n}\nfunction signed(obj, path) {\n  if (!SITE) throw new Error('TG_SITE_URL is not configured');\n  const secret = cfg('N8N_CALLBACK_SECRET', '');\n  if (!secret) throw new Error('N8N_CALLBACK_SECRET is not configured');\n  const body = JSON.stringify(obj);\n  const ts = Math.floor(Date.now() / 1000);\n  const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(ts + '.' + body).digest('hex');\n  return { url: SITE + (path || '/api/webhooks/n8n/callback'), body: body, ts: String(ts), sig: sig, event: obj.event, event_id: obj.event_id };\n}\nfunction logEntry(caseId, step, action, status, extra) {\n  extra = extra || {};\n  return {\n    case_id: caseId || null,\n    entity_type: extra.entity_type || null,\n    entity_id: extra.entity_id || null,\n    n8n_execution_id: String($execution.id),\n    n8n_workflow: WF,\n    workflow_step: step,\n    action: action,\n    status: status,\n    x_api_endpoint: extra.x_api_endpoint || null,\n    x_api_calls: extra.x_api_calls || 0,\n    x_api_cost_usd: extra.x_api_cost_usd === undefined ? null : extra.x_api_cost_usd,\n    details: extra.details || {},\n    error_message: extra.error_message ? String(extra.error_message).slice(0, 2000) : null\n  };\n}\nfunction xCost(kind, n) {\n  const v = parseFloat(cfg(kind === 'post' ? 'X_COST_PER_POST_USD' : 'X_COST_PER_READ_USD', ''));\n  return Number.isFinite(v) ? Math.round(v * n * 10000) / 10000 : null;\n}\n// Staff alerts: chat webhook for every alert, email only for urgent ones.\n// Contact data never appears here (payloads carry profile IDs only).\nfunction alertItems(text, urgent) {\n  const out = [];\n  const t = String(text).slice(0, 3500);\n  const url = cfg('TG_ALERT_WEBHOOK_URL', '');\n  if (url) out.push({ kind: 'chat', alert_url: url, text: t });\n  const to = cfg('TG_ALERT_EMAIL_TO', '');\n  if (urgent && to) out.push({ kind: 'email', email_to: to, email_from: cfg('TG_ALERT_EMAIL_FROM', to), subject: '[RebuttalX] ' + t.split('\\n')[0].slice(0, 120), text: t });\n  // Optional Telegram (bot token lives in the \"RebuttalX Telegram bot\" credential).\n  const tg = cfg('TG_ALERT_TELEGRAM_CHAT_ID', '');\n  if (tg) out.push({ kind: 'telegram', chat_id: tg, text: t.slice(0, 4000) });\n  return out;\n}\n\nconst g = $('HITL gate').first().json;\nconst d = $('Verify signature').first().json.payload.data;\nconst p = d.publish;\nconst first = $('Classify post result').first().json;\nconst fbRan = $('Classify fallback result').isExecuted;\nconst last = fbRan ? $('Classify fallback result').first().json : first;\nconst restricted = first.outcome === 'restricted';\nconst execId = String($execution.id);\nconst calls = 1 + (fbRan ? 1 : 0);\nconst out = [];\nif (restricted) {\n  // Quote restricted / target deleted and no approved fallback succeeded: Next.js returns the case to review.\n  out.push(signed(envelope('publication.updated', { case_id: g.case_id, n8n_execution_id: execId, n8n_workflow: WF, draft_id: g.draft_id,\n    publication_status: 'failed_quote_restricted', quoted_post_id: p.quoted_post_id, published_x_post_id: null, published_thread_ids: [], published_url: null,\n    published_at: null, fallback_used: fbRan ? $('Compose approved fallback').first().json.fallback_mode : 'none',\n    error: { code: first.deleted ? 'target_deleted' : 'quote_restricted', message: last.msg.slice(0, 500), x_status: last.statusCode || null } })));\n}\n// Rate limits / auth / server errors: the draft stays Queued; staff re-run the execution later.\nout.push(signed(envelope('workflow.log', { entries: [logEntry(g.case_id, 'publish', 'x.publish', 'failed', { entity_type: 'rebuttal_draft', entity_id: g.draft_id,\n  x_api_endpoint: 'POST /2/tweets', x_api_calls: calls, x_api_cost_usd: xCost('post', calls),\n  error_message: (restricted ? 'Quote restricted/unavailable' : last.outcome === 'rate_limited' ? 'Rate limited (429), reset ' + last.rate_limit_reset : 'X error') + ': ' + last.msg,\n  details: { first: first.outcome, fallback_attempted: fbRan, status: last.statusCode } })] })));\nalertItems('❌ Publish failed for ' + d.case_ref + ' (' + last.outcome + ', HTTP ' + last.statusCode + '). ' + (restricted ? 'Returned to /review.' : 'Draft stays Queued; re-run when X recovers.'), true).forEach(function (a) { out.push(a); });\nreturn out.map(function (o) { return { json: o }; });\n"
+      }
+    },
+    {
+      "id": "a1117d90-418f-46fe-a6e7-97de10b1904e",
+      "name": "Route outbound (result)",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        6600,
+        200
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "0aa75f23-9683-48eb-a6b5-c867a8a92745",
+                    "leftValue": "={{ $json.kind || 'callback' }}",
+                    "rightValue": "callback",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "callback"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "60a04b5f-4939-43f5-ab28-46cd25f0e9ca",
+                    "leftValue": "={{ $json.kind || 'callback' }}",
+                    "rightValue": "chat",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "chat"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "b2a5524d-980f-49bc-a8a5-4e01324be8a2",
+                    "leftValue": "={{ $json.kind || 'callback' }}",
+                    "rightValue": "email",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "email"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "640c3ef0-0bab-4ab4-a949-76a130643e94",
+                    "leftValue": "={{ $json.kind || 'callback' }}",
+                    "rightValue": "telegram",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "telegram"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "8ef270ed-348d-42c8-a471-b5ff438b8e5f",
+      "name": "POST publication callbacks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6820,
+        140
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-TG-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-TG-Signature",
+              "value": "={{ $json.sig }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 20000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 250
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "524d3149-03c1-47c0-a1da-cab59b788424",
+      "name": "Send staff alert (result)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6820,
+        280
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.alert_url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text, content: $json.text }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "88a60177-bbe5-4530-aa5b-b2a9e1a1d3ed",
+      "name": "Send alert email (result)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        6820,
+        420
+      ],
+      "parameters": {
+        "fromEmail": "={{ $json.email_from }}",
+        "toEmail": "={{ $json.email_to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {}
+      },
+      "credentials": {
+        "smtp": {
+          "id": "rebuttalx-smtp",
+          "name": "RebuttalX SMTP (alerts)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "dc99a88f-1f6c-49cf-a995-63e9d0af1dfc",
+      "name": "Send Telegram alert (result)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        6820,
+        560
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "disable_web_page_preview": true,
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "rebuttalx-telegram",
+          "name": "RebuttalX Telegram bot (alerts)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Decision webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "Respond 202 Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 202 Accepted": {
+      "main": [
+        [
+          {
+            "node": "HITL gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HITL gate": {
+      "main": [
+        [
+          {
+            "node": "Publish?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish?": {
+      "main": [
+        [
+          {
+            "node": "Build budget check (post)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log non-publishing decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log non-publishing decision": {
+      "main": [
+        [
+          {
+            "node": "Route outbound (decision)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route outbound (decision)": {
+      "main": [
+        [
+          {
+            "node": "POST decision log",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send staff alert (decision)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send alert email (decision)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Telegram alert (decision)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build budget check (post)": {
+      "main": [
+        [
+          {
+            "node": "POST budget check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST budget check": {
+      "main": [
+        [
+          {
+            "node": "Post budget OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post budget OK?": {
+      "main": [
+        [
+          {
+            "node": "Has media to upload?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Budget exhausted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Budget exhausted": {
+      "main": [
+        [
+          {
+            "node": "Route outbound (decision)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has media to upload?": {
+      "main": [
+        [
+          {
+            "node": "Mark uploading_media",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Compose main post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark uploading_media": {
+      "main": [
+        [
+          {
+            "node": "POST uploading status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST uploading status": {
+      "main": [
+        [
+          {
+            "node": "Media upload items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Media upload items": {
+      "main": [
+        [
+          {
+            "node": "Loop over uploads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop over uploads": {
+      "main": [
+        [
+          {
+            "node": "Compose main post",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Download media",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download media": {
+      "main": [
+        [
+          {
+            "node": "X media upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "X media upload": {
+      "main": [
+        [
+          {
+            "node": "Record media id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record media id": {
+      "main": [
+        [
+          {
+            "node": "Loop over uploads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose main post": {
+      "main": [
+        [
+          {
+            "node": "Post to X",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to X": {
+      "main": [
+        [
+          {
+            "node": "Classify post result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify post result": {
+      "main": [
+        [
+          {
+            "node": "Route post outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route post outcome": {
+      "main": [
+        [
+          {
+            "node": "Plan thread",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Compose approved fallback",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build failure report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose approved fallback": {
+      "main": [
+        [
+          {
+            "node": "Fallback approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback approved?": {
+      "main": [
+        [
+          {
+            "node": "Post fallback to X",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build failure report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post fallback to X": {
+      "main": [
+        [
+          {
+            "node": "Classify fallback result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify fallback result": {
+      "main": [
+        [
+          {
+            "node": "Fallback posted?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback posted?": {
+      "main": [
+        [
+          {
+            "node": "Plan thread",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build failure report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan thread": {
+      "main": [
+        [
+          {
+            "node": "Has thread replies?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has thread replies?": {
+      "main": [
+        [
+          {
+            "node": "Loop over replies",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build success report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop over replies": {
+      "main": [
+        [
+          {
+            "node": "Build success report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply target",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply target": {
+      "main": [
+        [
+          {
+            "node": "Post reply to X",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post reply to X": {
+      "main": [
+        [
+          {
+            "node": "Record reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record reply": {
+      "main": [
+        [
+          {
+            "node": "Loop over replies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build success report": {
+      "main": [
+        [
+          {
+            "node": "Route outbound (result)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build failure report": {
+      "main": [
+        [
+          {
+            "node": "Route outbound (result)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route outbound (result)": {
+      "main": [
+        [
+          {
+            "node": "POST publication callbacks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send staff alert (result)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send alert email (result)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Telegram alert (result)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

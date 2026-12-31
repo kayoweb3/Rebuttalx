@@ -1,0 +1,62 @@
+@import "tailwindcss";
+
+/*
+ * RebuttalX design tokens. Light-first UI on a cool canvas; the dark "night"
+ * surface is reserved for hero / accent areas.
+ *
+ * Semantic hues (verified / caution / danger / ochre) are the brand palette and
+ * are used for fills, rings and icons. Text on light backgrounds uses the
+ * deeper *-ink shade of each hue so small text meets WCAG AA (≥ 4.5:1).
+ */
+@theme inline {
+  --font-sans: var(--font-jakarta);
+  --font-mono: var(--font-jetbrains);
+
+  /* Canvas & surfaces */
+  --color-canvas: #f8fafc;
+  --color-night: #0b0f17;
+  --color-ink: #0f172a;
+  --color-line: #e2e8f0;
+  --color-line-dark: #1e293b;
+
+  /* Brand: Signal Cobalt */
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-300: #93c5fd;
+  --color-brand-600: #1d4ed8;
+  --color-brand-700: #1e40af;
+  --color-brand-900: #0b0f17;
+  --color-signal: #1d4ed8;
+  --color-signal-hover: #1e40af;
+
+  /* Verdict / status semantics */
+  --color-verified: #059669; /* verified, published */
+  --color-verified-ink: #047857;
+  --color-caution: #d97706; /* misleading, out of context, pending */
+  --color-caution-ink: #b45309;
+  --color-danger: #dc2626; /* false, high urgency */
+  --color-danger-ink: #b91c1c;
+  --color-ochre: #c27803; /* regional / location tags */
+  --color-ochre-ink: #8a5502;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: "ss01", "cv11";
+}
+
+/* IDs, hashes and timestamps: tabular, unambiguous digits. */
+.font-mono {
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}

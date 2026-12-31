@@ -1,0 +1,12 @@
+{
+  "TG_SITE_URL": "https://<your-site>.vercel.app",
+  "N8N_OUTBOUND_SECRET": "<same value as Next.js N8N_OUTBOUND_SECRET>",
+  "N8N_CALLBACK_SECRET": "<same value as Next.js N8N_CALLBACK_SECRET>",
+  "SUPABASE_URL": "https://<project-ref>.supabase.co",
+  "SUPABASE_PUBLISHABLE_KEY": "<publishable key only, never the secret key>",
+  "X_ACCOUNT_HANDLE": "RebuttalX",
+  "X_POST_MAX_CHARS": "280",
+  "X_MONITOR_QUERIES": "",
+  "TG_ALERT_WEBHOOK_URL": "",
+  "TG_MAX_VIDEO_BYTES": "26214400"
+}

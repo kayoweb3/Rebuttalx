@@ -53,3 +53,6 @@ n8n/workflows/local/
 .env.local
 .env*.local
 !.env.example
+
+# Internal product spec (kept local, never published)
+docs/*.pdf
